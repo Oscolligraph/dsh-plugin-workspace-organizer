@@ -546,6 +546,26 @@ window.__ModuleLoader__.load({
       return title || basename(w && w.path) || t('untitledWorkspace');
     }
 
+    // Same rule as the built-in workspace browser: the selected main-view
+    // session is current; a focused subagent/side row resolves to its parent.
+    function currentRowSessionId(list) {
+      const byId = (list && list.byId) || {};
+      let session;
+      for (const id of Object.keys(byId)) {
+        const row = byId[id];
+        if (row && row.retainedBy && (row.retainedBy.mainView || 0) > 0) { session = row; break; }
+      }
+      const seen = new Set();
+      while (session && (session.origin === 'subagent' || session.origin === 'side')
+        && session.parentId !== undefined && !seen.has(session.id)) {
+        seen.add(session.id);
+        const parent = byId[session.parentId];
+        if (parent === undefined) break;
+        session = parent;
+      }
+      return session ? session.id : undefined;
+    }
+
     function orderedWorkspaceIds(wsItems, state, sectionKey) {
       if (sectionKey === PINNED) {
         const exists = new Set(wsItems.map(function (w) { return w.workspaceId; }));
@@ -1226,6 +1246,14 @@ window.__ModuleLoader__.load({
         const mutate = boardStore.mutate;
         const statusHook = props.useSessionStatus;
         const statusMap = typeof statusHook === 'function' ? statusHook(function (s) { return s; }) : null;
+        const panelInfoHook = props.usePanelInfo;
+        const panelActive = typeof panelInfoHook === 'function'
+          ? panelInfoHook(function (info) { return !!(info && info.activePanelId != null); })
+          : false;
+        const currentRowId = panelActive ? undefined : currentRowSessionId(slSnapshot);
+        const currentBlankId = currentRowId !== undefined && sessionById[currentRowId] && sessionById[currentRowId].blank === true
+          ? currentRowId
+          : undefined;
         const wsSnapshotRef = useRef(wsSnapshot);
         const wsItemsRef = useRef(wsItems);
         const archivedSetRef = useRef(archivedSet);
@@ -1367,7 +1395,12 @@ window.__ModuleLoader__.load({
                   if (cancelled) break;
                   if (!frame) continue;
                   if (frame.type === 'matches' && Array.isArray(frame.items)) {
-                    collected = collected.concat(frame.items);
+                    const byIdNow = (sessionSnapshotRef.current && sessionSnapshotRef.current.byId) || {};
+                    for (const item of frame.items) {
+                      const itemSum = item && byIdNow[item.sessionId];
+                      if (itemSum && itemSum.blank === true) continue;
+                      collected.push(item);
+                    }
                   } else if (frame.type === 'done') {
                     done = true;
                     if (frame.available === false) available = false;
@@ -1395,6 +1428,7 @@ window.__ModuleLoader__.load({
                       const sum = byId[sid];
                       if (!sum) continue;
                       if (sum.origin === 'subagent' || sum.origin === 'side') continue;
+                      if (sum.blank) continue;
                       const isArchived = arch.has(sid);
                       if (archivedMode !== 'show' && isArchived) continue;
                       const title = sum.displayTitle || sum.title || '';
@@ -1447,28 +1481,38 @@ window.__ModuleLoader__.load({
 
         const sessionRowsOf = function (w) {
           const rows = [];
+          let blankRow = null;
           for (const sid of (w.sessionIds || [])) {
             const sum = sessionById[sid];
             if (!sum) continue;
             if (sum.origin === 'subagent' || sum.origin === 'side') continue;
+            if (sum.blank === true && sid !== currentBlankId) continue;
             const isArchived = archivedSet.has(sid);
             if (isArchived && archivedMode !== 'show') continue;
-            rows.push({ id: sid, summary: sum, archived: isArchived, pinnedSession: pinnedSessionSet.has(sid) });
+            const row = { id: sid, summary: sum, archived: isArchived, pinnedSession: pinnedSessionSet.has(sid) };
+            if (sum.blank === true) blankRow = row;
+            else rows.push(row);
           }
+          if (blankRow) rows.unshift(blankRow);
           return rows;
         };
         const groupedSessionIds = new Set();
         for (const w of wsItems) for (const sid of (w.sessionIds || [])) groupedSessionIds.add(sid);
         const otherRows = [];
+        let otherBlankRow = null;
         for (const sid of sessionIds) {
           if (groupedSessionIds.has(sid)) continue;
           const sum = sessionById[sid];
           if (!sum) continue;
           if (sum.origin === 'subagent' || sum.origin === 'side') continue;
+          if (sum.blank === true && sid !== currentBlankId) continue;
           const isArchived = archivedSet.has(sid);
           if (isArchived && archivedMode !== 'show') continue;
-          otherRows.push({ id: sid, summary: sum, archived: isArchived, pinnedSession: pinnedSessionSet.has(sid) });
+          const row = { id: sid, summary: sum, archived: isArchived, pinnedSession: pinnedSessionSet.has(sid) };
+          if (sum.blank === true) otherBlankRow = row;
+          else otherRows.push(row);
         }
+        if (otherBlankRow) otherRows.unshift(otherBlankRow);
 
         const openSessionById = function (sid) {
           if (archivedSetRef.current.has(sid)) { showToast(t('archivedNotOpenable'), 'info'); return; }

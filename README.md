@@ -18,13 +18,14 @@ Categories, pins, ordering, assignments and each section's collapsed/expanded st
 - **Search**: the header search button or `Ctrl+K` (`Cmd+K` on macOS) calls DSH's session search stream (`searchStream`). If the host does not provide it or the call fails, the plugin falls back to local title filtering and says so above the results. Archived sessions can be toggled from the search bar.
 - **Shortcuts**: `Ctrl+K` / `Cmd+K` opens search; `Ctrl+O` / `Cmd+O` adds a workspace.
 - **Other sessions**: sessions that do not belong to any workspace are collected in a collapsible "Other sessions" section.
+- **Blank sessions**: matching the built-in browser, a new session that has no conversation yet is shown only while it is the current main-view session, at the top of its workspace (or of "Other sessions"). After you switch to another session it is hidden from the list. This is a display rule, not deletion of session data; DSH reuses that blank session the next time you start a new session. Blank sessions are also hidden while a global panel such as Settings is open.
 - **Remembered collapsed state**: the collapsed/expanded state of "Pinned", "Uncategorized", "Other sessions" and every category section is saved with the organizer data, so DSH reopens with the sections as you left them. New categories start expanded; deleting a category also removes its collapsed record.
 - **Typography**: workspace row titles use 14px / 20px, matching the bottom-left account name (14px); session titles use 13px and are indented relative to their workspace. Workspace rows always keep the small folder icon, collapsed or expanded.
 - **Session status indicators** (leading dot on each session row):
   - **Working**: a blue dot slowly turns into a hollow blue ring and back (3 s loop).
   - **Needs input** (approval, plan review or question): a slowly blinking yellow dot (2.4 s).
   - **Done and unread**: a static green dot. **Failed and unread**: a static red dot.
-  - Idle or already-read sessions show no dot; archived sessions are not decorated. The dots carry accessible labels and respect `prefers-reduced-motion`.
+  - Idle or already-read sessions show no dot; archived and blank sessions are not decorated. The dots carry accessible labels and respect `prefers-reduced-motion`.
 - **Chinese / English**: follows DSH's active language (`ctx.locale` namespace `workspaceOrganizer`).
 - **Wallpaper Engine compatibility**: uses DSH theme tokens (`--dsw-*`) and translucent surfaces only. It does not paint opaque backgrounds or override global styles, and leaves the `[data-slot="sidebar"]` element and the glass styles injected by the Wallpaper Engine plugin untouched. Menus and dialogs use the theme menu surface tokens and `--dsw-menu-backdrop-filter`. No DOM or CSS selectors are shared with other plugins beyond the documented `sidebar.workspaces` slot.
 
@@ -73,7 +74,7 @@ The package directory is `dsh-plugin-workspace-organizer`.
 - Session status dots follow the built-in browser's rules: a session with a pending interaction of kind `approval`, `plan-review` or `question` shows a yellow dot (any other pending kind is ignored, as in the built-in sidebar); otherwise it is working when the host's live status says `running: true` (falling back to the session summary until the live status arrives) or when one of its subagent sessions is running; otherwise a completion reminder that is unread shows a static green dot, or a static red dot when it also reports failure. Idle or already-read sessions have no dot. With `prefers-reduced-motion: reduce` animations stop: working shows a static hollow ring and needs-input a static yellow dot.
 - The plugin is read-only until its state has loaded successfully. While it is loading or after a load error, the sidebar shows an error with Retry instead of a workspace list and the Settings page shows the same error; it does not silently treat the board as empty.
 - The write-stamp rule only orders the plugin's own stamped writes. Writes without a stamp (for example a manual edit of the state file through the API) are accepted as before; do not mix unstamped writers with a running plugin.
-- Search depends on the host's `sessions.searchStream`; the fallback only filters session titles locally and has no message snippets.
+- Search depends on the host's `sessions.searchStream`; the fallback only filters session titles locally and has no message snippets. Like the built-in browser, it does not return blank sessions.
 - Category names longer than 40 characters are truncated instead of rejected.
 - There is no import/export UI for moving organizer state between profiles; the state file can be copied by hand.
 - Collapsed state is remembered per section (category, Pinned, Uncategorized, Other sessions) only; expanding or collapsing the session list under an individual workspace is not persisted. Category ids in `collapsedSections` that no longer exist are pruned on the next load.
