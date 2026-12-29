@@ -454,7 +454,7 @@ window.__ModuleLoader__.load({
     }
 
     function emptyState() {
-      return { version: 1, categories: [], assignments: {}, pinnedWorkspaceIds: [], order: {} };
+      return { version: 1, categories: [], assignments: {}, pinnedWorkspaceIds: [], order: {}, collapsedSections: [] };
     }
 
     function isRecord(v) {
@@ -494,6 +494,11 @@ window.__ModuleLoader__.load({
           out.order[k] = ids;
         }
       }
+      if (Array.isArray(raw.collapsedSections)) {
+        for (const key of raw.collapsedSections) {
+          if (typeof key === 'string' && key && key.length <= 256 && !out.collapsedSections.includes(key)) out.collapsedSections.push(key);
+        }
+      }
       return out;
     }
 
@@ -516,8 +521,13 @@ window.__ModuleLoader__.load({
         if (ids.length !== state.order[key].length) changed = true;
         order[key] = ids;
       }
+      const prevCollapsed = Array.isArray(state.collapsedSections) ? state.collapsedSections : [];
+      const collapsedSections = prevCollapsed.filter(function (key) {
+        return key === PINNED || key === UNCATEGORIZED || key === OTHER || catIds.has(key);
+      });
+      if (collapsedSections.length !== prevCollapsed.length) changed = true;
       if (!changed) return state;
-      return { version: 1, categories: state.categories, assignments, pinnedWorkspaceIds, order };
+      return { version: 1, categories: state.categories, assignments, pinnedWorkspaceIds, order, collapsedSections };
     }
 
     function newId(prefix) {
@@ -590,7 +600,7 @@ window.__ModuleLoader__.load({
       const pinnedWorkspaceIds = isPinnedTarget
         ? list
         : prev.pinnedWorkspaceIds.filter(function (id) { return id !== workspaceId; });
-      return { version: 1, categories: prev.categories, assignments, pinnedWorkspaceIds, order };
+      return { version: 1, categories: prev.categories, assignments, pinnedWorkspaceIds, order, collapsedSections: prev.collapsedSections || [] };
     }
 
     function formatError(err, t) {
@@ -1224,9 +1234,7 @@ window.__ModuleLoader__.load({
         const toastTimerRef = useRef(null);
         const seenNoticeRef = useRef(0);
 
-        const collapsedState = useState(function () { return new Set(); });
-        const collapsed = collapsedState[0];
-        const setCollapsed = collapsedState[1];
+        const collapsed = useMemo(function () { return new Set(board.collapsedSections || []); }, [board]);
         const expandedState = useState(function () { return new Set(); });
         const expanded = expandedState[0];
         const setExpanded = expandedState[1];
@@ -1419,10 +1427,14 @@ window.__ModuleLoader__.load({
 
         /* ---- basic handlers ---- */
         const toggleSection = function (key) {
-          setCollapsed(function (prev) {
-            const s = new Set(prev);
-            if (s.has(key)) s.delete(key); else s.add(key);
-            return s;
+          mutate(function (prev) {
+            const current = Array.isArray(prev.collapsedSections) ? prev.collapsedSections : [];
+            const has = current.indexOf(key) >= 0;
+            return Object.assign({}, prev, {
+              collapsedSections: has
+                ? current.filter(function (k) { return k !== key; })
+                : current.concat([key]),
+            });
           });
         };
         const toggleWorkspace = function (id) {
@@ -1552,11 +1564,11 @@ window.__ModuleLoader__.load({
           newCategoryCancelRef.current = false;
           setNewCategoryName('');
           setAddingCategory(true);
-          setCollapsed(function (prev) {
-            const s = new Set(prev);
-            s.delete(UNCATEGORIZED);
-            s.delete(OTHER);
-            return s;
+          mutate(function (prev) {
+            const current = Array.isArray(prev.collapsedSections) ? prev.collapsedSections : [];
+            const next = current.filter(function (key) { return key !== UNCATEGORIZED && key !== OTHER; });
+            if (next.length === current.length) return prev;
+            return Object.assign({}, prev, { collapsedSections: next });
           });
         };
         const commitNewCategory = function () {
@@ -1648,6 +1660,7 @@ window.__ModuleLoader__.load({
               categories: prev.categories.filter(function (c) { return c.id !== catId; }),
               assignments: assignments,
               order: order,
+              collapsedSections: (prev.collapsedSections || []).filter(function (key) { return key !== catId; }),
             });
           });
         };
@@ -2430,13 +2443,7 @@ window.__ModuleLoader__.load({
           if (!checked.ok) { setNameError(checked.error); return; }
           const cat = { id: newId('c'), name: checked.name };
           mutate(function (prev) {
-            return {
-              version: 1,
-              categories: prev.categories.concat([cat]),
-              assignments: prev.assignments,
-              pinnedWorkspaceIds: prev.pinnedWorkspaceIds,
-              order: prev.order,
-            };
+            return Object.assign({}, prev, { categories: prev.categories.concat([cat]) });
           });
           setNewName('');
           setNameError('');
@@ -2507,13 +2514,12 @@ window.__ModuleLoader__.load({
             }
             const existing = (order[UNCATEGORIZED] || []).filter(function (id) { return idsInCat.indexOf(id) < 0; });
             order[UNCATEGORIZED] = existing.concat(idsInCat);
-            return {
-              version: 1,
+            return Object.assign({}, prev, {
               categories: prev.categories.filter(function (c) { return c.id !== categoryId; }),
               assignments: assignments,
-              pinnedWorkspaceIds: prev.pinnedWorkspaceIds,
               order: order,
-            };
+              collapsedSections: (prev.collapsedSections || []).filter(function (key) { return key !== categoryId; }),
+            });
           });
           setFeedback({ kind: 'ok', text: t('categoryDeleted', { name: categoryName }) });
         };

@@ -4,7 +4,7 @@ English | [简体中文](README.zh.md)
 
 A local plugin for DeepSeek Harness (DSH) that adds **virtual categories**, **pinning**, drag-and-drop sorting, search and session status indicators to the workspace list in the sidebar, plus an **overview and category editor** in Settings.
 
-Categories, pins, ordering and assignments are stored only in the plugin's own state file, **per DSH profile**. The plugin **never moves a real workspace directory and never rewrites the DSH workspace registry**.
+Categories, pins, ordering, assignments and each section's collapsed/expanded state are stored only in the plugin's own state file, **per DSH profile**. The plugin **never moves a real workspace directory and never rewrites the DSH workspace registry**.
 
 ## Features
 
@@ -18,6 +18,7 @@ Categories, pins, ordering and assignments are stored only in the plugin's own s
 - **Search**: the header search button or `Ctrl+K` (`Cmd+K` on macOS) calls DSH's session search stream (`searchStream`). If the host does not provide it or the call fails, the plugin falls back to local title filtering and says so above the results. Archived sessions can be toggled from the search bar.
 - **Shortcuts**: `Ctrl+K` / `Cmd+K` opens search; `Ctrl+O` / `Cmd+O` adds a workspace.
 - **Other sessions**: sessions that do not belong to any workspace are collected in a collapsible "Other sessions" section.
+- **Remembered collapsed state**: the collapsed/expanded state of "Pinned", "Uncategorized", "Other sessions" and every category section is saved with the organizer data, so DSH reopens with the sections as you left them. New categories start expanded; deleting a category also removes its collapsed record.
 - **Typography**: workspace row titles use 14px / 20px, matching the bottom-left account name (14px); session titles use 13px and are indented relative to their workspace. Workspace rows always keep the small folder icon, collapsed or expanded.
 - **Session status indicators** (leading dot on each session row):
   - **Working**: a blue dot slowly turns into a hollow blue ring and back (3 s loop).
@@ -52,7 +53,7 @@ The package directory is `dsh-plugin-workspace-organizer`.
 ## Data and privacy
 
 - State is saved **per DSH profile** at `<profileDir>/.dsh-workspace-organizer/state.json`. `profileDir` is resolved from `DSH_PROFILE_DIR`, then `ctx.baseDir` (when absolute), then `$DSH_HOME/profiles/$DSH_PROFILE`, then `~/.dsh/profiles/desktop`. The `web` and `desktop` profiles therefore keep separate data.
-- State shape: `{ version: 1, categories: [{ id, name }], assignments: { [workspaceId]: categoryId }, pinnedWorkspaceIds: [...], order: { [sectionKey]: [...] } }`. A `sectionKey` is a category id or `__uncategorized__`; the Pinned order is expressed by `pinnedWorkspaceIds`.
+- State shape: `{ version: 1, categories: [{ id, name }], assignments: { [workspaceId]: categoryId }, pinnedWorkspaceIds: [...], order: { [sectionKey]: [...] }, collapsedSections: [sectionKey, ...] }`. A `sectionKey` is a category id or `__uncategorized__`; the Pinned order is expressed by `pinnedWorkspaceIds`; `collapsedSections` lists the sections that are collapsed (category ids, or `__pinned__`, `__uncategorized__`, `__other__`) and defaults to an empty array (everything expanded) when absent.
 - Writes are atomic (temporary file in the same directory, then rename) and serialized through a queue. Each write from the plugin carries the revision it is based on and a strictly increasing write stamp; the host applies a stamped write only if its stamp is newer than the stored one. A late request or another tab therefore cannot overwrite newer data with older state. A corrupt state file is preserved as `state.corrupt-<timestamp>.json` before the first successful rewrite and is never silently deleted.
 - If the state cannot be read (HTTP error, network failure or malformed response), the sidebar list and the Settings page stay **read-only** and show an explicit error with a Retry button. The plugin never fabricates an empty editable board in that case, so the first edit cannot erase stored organization data.
 - Deleting a workspace or a category only removes the corresponding ids / assignments from plugin state. Real directories and DSH session data are not touched. Renaming, deleting a workspace, creating or archiving a session call DSH's official client APIs, exactly like the built-in browser.
@@ -62,7 +63,7 @@ The package directory is `dsh-plugin-workspace-organizer`.
 
 - `GET /api/workspace-organizer/state` → `200 { ok: true, state, exists, corrupt, writeStamp }` (`exists: false`, `writeStamp: 0` and an empty state when no file exists; an empty state with `corrupt: true` when the file is unreadable). `writeStamp` is the stamp of the stored state, `0` for a file written before stamps existed.
 - `PUT /api/workspace-organizer/state` with a body of `state`, `{ "state": ... }` or `{ "state": ..., "stamp": 123 }` → `200 { ok: true, state, applied, writeStamp }`. With a valid positive safe-integer `stamp`, the write is applied only when the stamp is strictly greater than the stored one; otherwise the response is still `200` with `applied: false` and the current stored state. The plugin's own client always sends a stamp; legacy writes without one are accepted unchanged and keep the stored stamp. Errors: `400 invalid-state`, `400 invalid-stamp`, `400 invalid-json`, `413 payload-too-large`, `405 method-not-allowed` (with `Allow: GET, PUT`), `404 not-found`. Authentication is required by default (the browser's same-origin credentials are sent automatically).
-- Request body limit: 256 KB. Category names are trimmed and truncated to 40 characters; at most 500 categories; `order` allows at most 1000 keys and 5000 ids per key.
+- Request body limit: 256 KB. Category names are trimmed and truncated to 40 characters; at most 500 categories; `order` allows at most 1000 keys and 5000 ids per key; `collapsedSections` allows at most 5000 entries, each a string of 1–256 characters, with duplicates removed.
 
 ## Known boundaries
 
@@ -75,10 +76,11 @@ The package directory is `dsh-plugin-workspace-organizer`.
 - Search depends on the host's `sessions.searchStream`; the fallback only filters session titles locally and has no message snippets.
 - Category names longer than 40 characters are truncated instead of rejected.
 - There is no import/export UI for moving organizer state between profiles; the state file can be copied by hand.
+- Collapsed state is remembered per section (category, Pinned, Uncategorized, Other sessions) only; expanding or collapsing the session list under an individual workspace is not persisted. Category ids in `collapsedSections` that no longer exist are pruned on the next load.
 
 ## Verification
 
-- Host state module: 27 automated cases pass (state validation, atomic writes, concurrent writes, corrupt-file recovery, route auth and error codes, and the write-order stamp protocol: newer stamp applied and persisted, stale/equal stamps rejected without touching the file, late older stamp unable to win, invalid stamps refused, legacy unstamped writes keeping the stored stamp, large safe-integer stamps).
+- Host state module: 28 automated cases pass (state validation including deduplication and rejection of malformed `collapsedSections`, atomic writes, concurrent writes, corrupt-file recovery, route auth and error codes, and the write-order stamp protocol: newer stamp applied and persisted, stale/equal stamps rejected without touching the file, late older stamp unable to win, invalid stamps refused, legacy unstamped writes keeping the stored stamp, large safe-integer stamps).
 - Client and host scripts pass `node --check`; the Chinese and English dictionaries are aligned at 103 keys each.
 - Live slot inspection on DSH `0.4.0-rc.1`: the `sidebar.workspaces` occupant at priority `-1`, the `settings.section` entry `workspace-organizer` (order 30) and the matching `settings.section.icon` entry are all active.
 - Visual appearance, animation timing, pointer/keyboard interaction and the glass overlay under Wallpaper Engine were **not** exercised in a real desktop session in this environment; they need to be confirmed in the running DSH window.

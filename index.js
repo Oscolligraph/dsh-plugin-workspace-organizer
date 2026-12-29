@@ -2,7 +2,7 @@
  * dsh-plugin-workspace-organizer — host half.
  *
  * Persists the user's virtual workspace structure (categories, one category per
- * workspace, pinned workspaces and manual ordering) inside the current DSH
+ * workspace, pinned workspaces, manual ordering and collapsed sections) inside the current DSH
  * profile directory. It never moves real workspace directories and never writes
  * to the DSH workspace registry.
  *
@@ -44,7 +44,7 @@ function isRecord(value) {
 }
 
 export function emptyState() {
-  return { version: 1, categories: [], assignments: {}, pinnedWorkspaceIds: [], order: {} }
+  return { version: 1, categories: [], assignments: {}, pinnedWorkspaceIds: [], order: {}, collapsedSections: [] }
 }
 
 /**
@@ -113,6 +113,17 @@ export function normalizeState(raw) {
         ids.push(workspaceId)
       }
       out.order[key] = ids
+    }
+  }
+
+  if (raw.collapsedSections !== undefined) {
+    if (!Array.isArray(raw.collapsedSections) || raw.collapsedSections.length > MAX_ORDER_IDS) return null
+    const seen = new Set()
+    for (const key of raw.collapsedSections) {
+      if (typeof key !== 'string' || key.length === 0 || key.length > MAX_ID_LENGTH) return null
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.collapsedSections.push(key)
     }
   }
 

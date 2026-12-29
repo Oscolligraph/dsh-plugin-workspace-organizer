@@ -4,7 +4,7 @@
 
 给 DeepSeek Harness（DSH）侧边栏的工作区列表加上**虚拟分类**、**置顶**、拖拽排序、搜索和会话状态指示，并在设置页提供**总览与分类编辑**的本地插件。
 
-分类、置顶、排序和归属只保存在插件自己的状态文件里，**按 DSH profile 隔离**。插件**不会移动任何真实工作区目录，也不会改写 DSH 的工作区注册表**。
+分类、置顶、排序、归属以及各分区的收起/展开状态只保存在插件自己的状态文件里，**按 DSH profile 隔离**。插件**不会移动任何真实工作区目录，也不会改写 DSH 的工作区注册表**。
 
 ## 功能
 
@@ -18,6 +18,7 @@
 - **搜索**：标题栏搜索按钮或 `Ctrl+K`（macOS 为 `Cmd+K`）调用 DSH 的会话搜索流（`searchStream`）；宿主未提供或调用失败时回退为按会话标题本地过滤，并在结果上方说明。搜索栏内可切换是否显示已归档会话。
 - **快捷键**：`Ctrl+K` / `Cmd+K` 打开搜索；`Ctrl+O` / `Cmd+O` 添加工作区。
 - **其他会话**：不属于任何工作区的会话收在可折叠的「其他会话」分区里。
+- **记住折叠状态**：「已置顶」「未分类」「其他会话」和每个分类分区的收起/展开状态随整理数据一起保存，重启 DSH 后保持你退出前的样子。新建分类默认展开；删除分类时一并清理该分类的折叠记录。
 - **字体**：工作区行标题为 14px / 20px，与左下角账户名称（14px）一致；下属会话标题为 13px，并相对工作区名称缩进；工作区行无论收起还是展开都保留小文件夹图标。
 - **会话状态点**（每行会话标题前的圆点）：
   - **正在工作**：蓝点缓慢变成空心蓝圈再变回蓝点（3 秒循环）。
@@ -52,7 +53,7 @@
 ## 数据与隐私
 
 - 状态**按 DSH profile** 保存在 `<profileDir>/.dsh-workspace-organizer/state.json`。`profileDir` 依次取 `DSH_PROFILE_DIR`、`ctx.baseDir`（绝对路径时）、`$DSH_HOME/profiles/$DSH_PROFILE`，最后回退到 `~/.dsh/profiles/desktop`，因此 `web` 与 `desktop` profile 的数据互不影响。
-- 状态结构：`{ version: 1, categories: [{ id, name }], assignments: { [workspaceId]: categoryId }, pinnedWorkspaceIds: [...], order: { [sectionKey]: [...] } }`。`sectionKey` 为分类 id 或 `__uncategorized__`；置顶区顺序由 `pinnedWorkspaceIds` 表达。
+- 状态结构：`{ version: 1, categories: [{ id, name }], assignments: { [workspaceId]: categoryId }, pinnedWorkspaceIds: [...], order: { [sectionKey]: [...] }, collapsedSections: [sectionKey, ...] }`。`sectionKey` 为分类 id 或 `__uncategorized__`；置顶区顺序由 `pinnedWorkspaceIds` 表达；`collapsedSections` 记录处于收起状态的分区（分类 id，或 `__pinned__`、`__uncategorized__`、`__other__`），缺省视为空数组（全部展开）。
 - 写入是原子的（同目录临时文件再 `rename`），并经队列串行化。插件每次写入都携带所基于的修订号和严格递增的写入序号（stamp）；宿主只在序号比已存序号新时才应用。因此迟到的旧请求或其他标签页的旧状态无法覆盖更新的数据。损坏的状态文件在首次成功写入前会保留为 `state.corrupt-<时间戳>.json`，不会被静默删除。
 - 若状态读取失败（HTTP 错误、网络错误或响应格式异常），侧边栏列表与设置页都会保持**只读**并显示明确的错误和「重试」按钮；插件不会把整理数据伪装成空的可编辑状态，避免第一次修改就覆盖已存数据。
 - 删除工作区或分类只移除插件状态里对应的 id / 归属记录；真实目录与 DSH 会话数据不会被动到。重命名、删除工作区、创建或归档会话调用的是 DSH 官方客户端 API，与内置浏览器一致。
@@ -62,7 +63,7 @@
 
 - `GET /api/workspace-organizer/state` → `200 { ok: true, state, exists, corrupt, writeStamp }`（文件不存在时 `exists: false`、`writeStamp: 0` 并返回空状态；文件损坏时返回空状态且 `corrupt: true`）。`writeStamp` 是当前存储状态的序号，未带序号的旧文件为 `0`。
 - `PUT /api/workspace-organizer/state`，请求体为 `state`、`{ "state": ... }` 或 `{ "state": ..., "stamp": 123 }` → `200 { ok: true, state, applied, writeStamp }`。带合法正安全整数 `stamp` 时，只有严格大于已存序号才会应用；否则仍返回 `200`，`applied: false` 并附带当前存储状态。插件自己的客户端始终带序号；不带序号的旧式写入仍然接受且保持已存序号不变。错误：`400 invalid-state`、`400 invalid-stamp`、`400 invalid-json`、`413 payload-too-large`、`405 method-not-allowed`（带 `Allow: GET, PUT`）、`404 not-found`。默认要求认证（浏览器同源请求会自动携带凭据）。
-- 请求体上限 256 KB；分类名去空白后截断到 40 个字符；最多 500 个分类；`order` 最多 1000 个 key、每个 key 最多 5000 个 id。
+- 请求体上限 256 KB；分类名去空白后截断到 40 个字符；最多 500 个分类；`order` 最多 1000 个 key、每个 key 最多 5000 个 id；`collapsedSections` 最多 5000 项、每项为 1–256 个字符的字符串，重复项会被去重。
 
 ## 已知边界
 
@@ -75,10 +76,11 @@
 - 搜索依赖宿主的 `sessions.searchStream`；回退只按会话标题本地过滤，没有消息片段。
 - 分类名超过 40 个字符会被截断而不是拒绝保存。
 - 不提供在 profile 之间迁移整理数据的导入/导出 UI；可直接复制状态文件。
+- 折叠状态只记录分区级别（分类、已置顶、未分类、其他会话）的收起/展开；单个工作区下会话列表的展开状态不会持久化。`collapsedSections` 中已不存在的分类 id 会在下次加载后自动清理。
 
 ## 验证
 
-- 宿主状态模块：27 项自动化用例全部通过（状态校验、原子写入、并发写入、损坏恢复、路由鉴权与错误码，以及写入序号协议：较新序号被应用并持久化、过期或相同序号被拒且不改文件、迟到的旧序号无法胜出、非法序号被拒、不带序号的旧式写入保持已存序号、大安全整数序号往返）。
+- 宿主状态模块：28 项自动化用例全部通过（状态校验含 `collapsedSections` 的去重与非法形状拒绝、原子写入、并发写入、损坏恢复、路由鉴权与错误码，以及写入序号协议：较新序号被应用并持久化、过期或相同序号被拒且不改文件、迟到的旧序号无法胜出、非法序号被拒、不带序号的旧式写入保持已存序号、大安全整数序号往返）。
 - 客户端与宿主脚本均通过 `node --check`；中英文词典各 103 个键一一对应。
 - 在 DSH `0.4.0-rc.1` 上实时检查插槽：`sidebar.workspaces` 上优先级 `-1` 的占用项、`settings.section` 的 `workspace-organizer` 条目（order 30）以及对应的 `settings.section.icon` 条目均为活动状态。
 - 本环境**未在**真实桌面会话中实测视觉外观、动画节奏、鼠标/键盘交互以及壁纸引擎叠加下的玻璃观感，需在运行中的 DSH 窗口里确认。
