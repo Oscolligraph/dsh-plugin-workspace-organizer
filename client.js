@@ -96,11 +96,9 @@ window.__ModuleLoader__.load({
 .wo-status-dot[data-kind="done"] { color: var(--dsw-alias-state-success-primary, #2ea44f); }
 .wo-status-dot[data-kind="failed"] { color: var(--dsw-alias-state-error-primary, #c0392b); }
 .wo-status-dot[data-kind="approval"] { color: var(--dsw-alias-state-warn-primary, #d99a00); }
-.wo-status-dot[data-kind="approval"]::before { animation: wo-blink 2.4s ease-in-out infinite; }
 .wo-status-dot[data-kind="working"] { color: var(--dsw-alias-state-business-primary, #4f7cff); }
-.wo-status-dot[data-kind="working"]::before { animation: wo-work-dot 3s ease-in-out infinite; }
-.wo-status-dot[data-kind="working"]::after { content: ''; position: absolute; inset: 2px; border: 1.5px solid currentColor; border-radius: 50%; opacity: 0; animation: wo-work-ring 3s ease-in-out infinite; }
-@keyframes wo-blink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+.wo-status-dot[data-kind="working"]::before, .wo-status-dot[data-kind="approval"]::before { animation: wo-work-dot 3s ease-in-out infinite; }
+.wo-status-dot[data-kind="working"]::after, .wo-status-dot[data-kind="approval"]::after { content: ''; position: absolute; inset: 2px; border: 1.5px solid currentColor; border-radius: 50%; opacity: 0; animation: wo-work-ring 3s ease-in-out infinite; }
 @keyframes wo-work-dot { 0%, 100% { transform: scale(1); opacity: 1; } 30% { transform: scale(.55); opacity: .25; } 48%, 62% { transform: scale(.4); opacity: 0; } 82% { transform: scale(1); opacity: 1; } }
 @keyframes wo-work-ring { 0%, 30% { transform: scale(.35); opacity: 0; } 50% { transform: scale(1); opacity: 1; } 62% { transform: scale(1); opacity: 1; } 82%, 100% { transform: scale(.35); opacity: 0; } }
 .wo-badge { flex: none; font-size: 10px; line-height: 16px; padding: 0 5px; border-radius: 4px; color: var(--dsw-alias-label-tertiary, #8a8f98); background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.1)); }
@@ -150,9 +148,8 @@ window.__ModuleLoader__.load({
 @media (prefers-reduced-motion: reduce) {
   .wo-sec-chev { transition: none; }
   .wo-status-dot::before, .wo-status-dot::after { animation: none !important; }
-  .wo-status-dot[data-kind="working"]::before { opacity: 0; }
-  .wo-status-dot[data-kind="working"]::after { opacity: 1; transform: none; }
-  .wo-status-dot[data-kind="approval"]::before { opacity: 1; }
+  .wo-status-dot[data-kind="working"]::before, .wo-status-dot[data-kind="approval"]::before { opacity: 0; }
+  .wo-status-dot[data-kind="working"]::after, .wo-status-dot[data-kind="approval"]::after { opacity: 1; transform: none; }
 }
 .wo-search-archived { flex: none; white-space: nowrap; font-size: 12px; padding: 0 4px; }
 @media (pointer: coarse) { .wo-inline-input, .wo-search { font-size: 16px; } }
@@ -329,6 +326,20 @@ window.__ModuleLoader__.load({
       workspaceAssignedUnpinned: '已将“{name}”移到“{section}”并取消置顶',
       workspacePinned: '已置顶“{name}”',
       workspaceUnpinned: '已取消置顶“{name}”',
+      archiveStopTitle: '停止并归档此会话？',
+      archiveStopDesc: '“{title}”仍有正在进行的工作。归档会先停止这些工作；之后可在“已归档”中取消归档，被停止的工作不会自动继续。',
+      archiveStopActivity: '将被停止的工作',
+      archiveStopConfirm: '停止并归档',
+      archiveListSeparator: '、',
+      archiveTurn: '进行中的回合',
+      archiveSubagentOne: '{n} 个运行中的子智能体：{names}',
+      archiveSubagentOther: '{n} 个运行中的子智能体：{names}',
+      archiveJobOne: '{n} 个后台任务：{names}',
+      archiveJobOther: '{n} 个后台任务：{names}',
+      archiveScheduleOne: '{n} 条定时提醒：{names}',
+      archiveScheduleOther: '{n} 条定时提醒：{names}',
+      archiveOtherOne: '{n} 项其他工作（{kind}）',
+      archiveOtherOther: '{n} 项其他工作（{kind}）',
     };
 
     const en = {
@@ -435,6 +446,20 @@ window.__ModuleLoader__.load({
       workspaceAssignedUnpinned: 'Moved “{name}” to “{section}” and unpinned it',
       workspacePinned: 'Pinned “{name}”',
       workspaceUnpinned: 'Unpinned “{name}”',
+      archiveStopTitle: 'Stop and archive this session?',
+      archiveStopDesc: '“{title}” still has work in progress. Archiving stops it first; you can unarchive the session later from “Archived”. Stopped work will not resume on its own.',
+      archiveStopActivity: 'Work that will be stopped',
+      archiveStopConfirm: 'Stop and archive',
+      archiveListSeparator: ', ',
+      archiveTurn: 'The turn in progress',
+      archiveSubagentOne: '{n} running subagent: {names}',
+      archiveSubagentOther: '{n} running subagents: {names}',
+      archiveJobOne: '{n} background job: {names}',
+      archiveJobOther: '{n} background jobs: {names}',
+      archiveScheduleOne: '{n} scheduled reminder: {names}',
+      archiveScheduleOther: '{n} scheduled reminders: {names}',
+      archiveOtherOne: '{n} other item of work ({kind})',
+      archiveOtherOther: '{n} other items of work ({kind})',
     };
 
     const EMPTY_WS = { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'pending', error: null };
@@ -626,6 +651,40 @@ window.__ModuleLoader__.load({
     function formatError(err, t) {
       const msg = err && typeof err.message === 'string' ? err.message.trim() : '';
       return msg || t('actionFailed');
+    }
+
+    // The Host refuses to archive a session with work still running unless
+    // stopActivity is requested. Recognize that refusal by name/code because
+    // client bundles do not share error-class identity with the host plugins.
+    function archiveRefusalActivity(reason) {
+      if (!(reason instanceof Error) || reason.name !== 'WorkspaceArchiveError') return null;
+      const rpcError = reason.rpcError;
+      if (!rpcError || rpcError.code !== 'workspace/session-active') return null;
+      return Array.isArray(rpcError.details && rpcError.details.activity) ? rpcError.details.activity : [];
+    }
+
+    function archiveActivityLines(activity, t) {
+      const lines = [];
+      for (const entry of activity || []) {
+        const kind = entry && entry.kind != null ? String(entry.kind) : 'unknown';
+        if (kind === 'turn') { lines.push(t('archiveTurn')); continue; }
+        const items = Array.isArray(entry && entry.items) ? entry.items : [];
+        const names = items.map(function (item) {
+          return item && item.label != null ? String(item.label) : item && item.id != null ? String(item.id) : '';
+        }).filter(Boolean).join(t('archiveListSeparator'));
+        const n = items.length;
+        const one = n === 1;
+        if (kind === 'subagent') {
+          lines.push(t(one ? 'archiveSubagentOne' : 'archiveSubagentOther', { n: n, names: names }));
+        } else if (kind === 'job') {
+          lines.push(t(one ? 'archiveJobOne' : 'archiveJobOther', { n: n, names: names }));
+        } else if (kind === 'schedule') {
+          lines.push(t(one ? 'archiveScheduleOne' : 'archiveScheduleOther', { n: n, names: names }));
+        } else {
+          lines.push(t(one ? 'archiveOtherOne' : 'archiveOtherOther', { n: n, kind: kind }));
+        }
+      }
+      return lines;
     }
 
     function isImeComposing(e) {
@@ -1524,14 +1583,43 @@ window.__ModuleLoader__.load({
           catch (err) { showToast(formatError(err, t), 'error'); }
         };
         const toggleSessionPin = function (row) {
-          const call = row.pinnedSession ? services.ui.unpinSession : services.ui.pinSession;
-          Promise.resolve().then(function () { return call(row.id); })
+          // Call on the service itself: uiWorkspace methods use `this`, so an
+          // extracted function reference would fail with an undefined receiver.
+          Promise.resolve().then(function () {
+            return row.pinnedSession ? services.ui.unpinSession(row.id) : services.ui.pinSession(row.id);
+          })
             .catch(function (err) { showToast(formatError(err, t), 'error'); });
         };
         const toggleSessionArchive = function (row) {
-          const call = row.archived ? services.ui.unarchiveSession : services.ui.archiveSession;
-          Promise.resolve().then(function () { return call(row.id); })
-            .catch(function (err) { showToast(formatError(err, t), 'error'); });
+          const sid = row.id;
+          if (row.archived) {
+            Promise.resolve().then(function () { return services.ui.unarchiveSession(sid); })
+              .catch(function (err) { showToast(formatError(err, t), 'error'); });
+            return;
+          }
+          Promise.resolve().then(function () { return services.ui.archiveSession(sid); })
+            .catch(function (err) {
+              const activity = archiveRefusalActivity(err);
+              if (activity === null) { showToast(formatError(err, t), 'error'); return; }
+              const snap = sessionSnapshotRef.current;
+              const summary = snap.byId ? snap.byId[sid] : null;
+              const title = summary && summary.displayTitle ? summary.displayTitle : sid;
+              const lines = archiveActivityLines(activity, t);
+              let message = t('archiveStopDesc', { title: title });
+              if (lines.length) message += '\n\n' + t('archiveStopActivity') + '\n' + lines.join('\n');
+              setDialog({
+                title: t('archiveStopTitle'),
+                message: message,
+                confirmLabel: t('archiveStopConfirm'),
+                cancelLabel: t('cancel'),
+                danger: true,
+                onConfirm: function () {
+                  setDialog(null);
+                  Promise.resolve().then(function () { return services.ui.archiveSession(sid, { stopActivity: true }); })
+                    .catch(function (err2) { showToast(formatError(err2, t), 'error'); });
+                },
+              });
+            });
         };
 
         /* ---- board mutations ---- */

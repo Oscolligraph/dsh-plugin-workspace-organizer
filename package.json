@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-workspace-organizer",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "license": "MIT",
   "description": "Virtual categories, pinning, a settings overview/editor and session status dots for the DSH workspace sidebar, stored per DSH profile. Never moves real workspace directories.",

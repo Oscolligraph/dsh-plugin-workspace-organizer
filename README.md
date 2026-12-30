@@ -14,7 +14,7 @@ Categories, pins, ordering, assignments and each section's collapsed/expanded st
 - **Categories**: create one from the header button, the "＋ New category" row at the bottom of the list, or the Settings page. Each workspace belongs to at most one category; unassigned workspaces appear under "Uncategorized". Categories can be renamed, deleted, moved up/down, or reordered by dragging their handle. "Pinned", "Uncategorized" and "Other sessions" are reserved names.
 - **Pinning**: the top "Pinned" section. A pinned workspace is shown only there; unpinning returns it to its previous category (the assignment is kept while pinned). Pinned workspaces can be reordered by dragging.
 - **Drag and drop**: drag a workspace onto a category / Uncategorized / Pinned section, or onto the upper or lower half of another workspace to insert it at that position. Drag a category by its handle to reorder categories.
-- **Context menu / "⋯" menu**: workspaces offer new session, rename, pin/unpin, move to category and delete; sessions offer open, pin/unpin and archive/unarchive.
+- **Context menu / "⋯" menu**: workspaces offer new session, rename, pin/unpin, move to category and delete; sessions offer open, pin/unpin and archive/unarchive. Archiving a session that still has work running asks for confirmation, then stops that work and archives (the same flow as the built-in browser); unarchiving is one click.
 - **Search**: the header search button or `Ctrl+K` (`Cmd+K` on macOS) calls DSH's session search stream (`searchStream`). If the host does not provide it or the call fails, the plugin falls back to local title filtering and says so above the results. Archived sessions can be toggled from the search bar.
 - **Shortcuts**: `Ctrl+K` / `Cmd+K` opens search; `Ctrl+O` / `Cmd+O` adds a workspace.
 - **Other sessions**: sessions that do not belong to any workspace are collected in a collapsible "Other sessions" section.
@@ -23,7 +23,7 @@ Categories, pins, ordering, assignments and each section's collapsed/expanded st
 - **Typography**: workspace row titles use 14px / 20px, matching the bottom-left account name (14px); session titles use 13px and are indented relative to their workspace. Workspace rows always keep the small folder icon, collapsed or expanded.
 - **Session status indicators** (leading dot on each session row):
   - **Working**: a blue dot slowly turns into a hollow blue ring and back (3 s loop).
-  - **Needs input** (approval, plan review or question): a slowly blinking yellow dot (2.4 s).
+  - **Needs input** (approval, plan review or question): the same slow dot ↔ hollow ring animation in yellow (3 s loop).
   - **Done and unread**: a static green dot. **Failed and unread**: a static red dot.
   - Idle or already-read sessions show no dot; archived and blank sessions are not decorated. The dots carry accessible labels and respect `prefers-reduced-motion`.
 - **Chinese / English**: follows DSH's active language (`ctx.locale` namespace `workspaceOrganizer`).
@@ -38,7 +38,7 @@ Registered at `settings.section` (id `workspace-organizer`, order 30) with a nav
 
 ## Compatibility
 
-- Target host: DeepSeek Harness `0.4.0-rc.1` (`engines.dsh: >=0.4.0-rc.1`). Other host versions are untested.
+- Target host: DeepSeek Harness `0.4.0-rc.1` (`engines.dsh: >=0.4.0-rc.1`); compatibility re-checked against the running `0.4.0-rc.2` runtime. Other host versions are untested.
 - Uses only built-in client packages already loaded by DSH: `@deepseek-ai/dsh-client-runtime`, `@deepseek-ai/dsh-client-locale`, `@deepseek-ai/dsh-client-ui-slots`, `@deepseek-ai/dsh-client-ui-sidebar`, `@deepseek-ai/dsh-client-ui-workspace`, `@deepseek-ai/dsh-api-session-controller`, `@deepseek-ai/dsh-api-workspace-controller`.
 - No third-party npm dependencies; no build step. `index.js` (host, ESM) and `client.js` (browser module) are loaded as-is.
 
@@ -71,7 +71,7 @@ The package directory is `dsh-plugin-workspace-organizer`.
 - The plugin shadows the single `sidebar.workspaces` slot. Child extensions declared by the built-in browser (for example entries of third-party plugins on `sidebar.workspaces.header.action` or `sidebar.session.row.action`) are not rendered in the plugin's list; the plugin does not redeclare those already-declared child slots.
 - In rail mode (the collapsed icon column) only three buttons are shown: expand sidebar, search and add workspace. Clicking search expands the sidebar first.
 - Compared with the built-in browser, the plugin does not offer: built-in view options (group by workspace / workspace tree / flat; manual or updated ordering; archived filters beyond the show toggle), current-session highlighting and auto-expanding its workspace, pinned-session-first ordering, session rename or fork, the recent-directory flow of "Add workspace", and third-party buttons on the built-in browser's sub-slots. Disabling the plugin returns to the built-in list; organizer data is kept.
-- Session status dots follow the built-in browser's rules: a session with a pending interaction of kind `approval`, `plan-review` or `question` shows a yellow dot (any other pending kind is ignored, as in the built-in sidebar); otherwise it is working when the host's live status says `running: true` (falling back to the session summary until the live status arrives) or when one of its subagent sessions is running; otherwise a completion reminder that is unread shows a static green dot, or a static red dot when it also reports failure. Idle or already-read sessions have no dot. With `prefers-reduced-motion: reduce` animations stop: working shows a static hollow ring and needs-input a static yellow dot.
+- Session status dots follow the built-in browser's rules: a session with a pending interaction of kind `approval`, `plan-review` or `question` shows a yellow dot (any other pending kind is ignored, as in the built-in sidebar); otherwise it is working when the host's live status says `running: true` (falling back to the session summary until the live status arrives) or when one of its subagent sessions is running; otherwise a completion reminder that is unread shows a static green dot, or a static red dot when it also reports failure. Idle or already-read sessions have no dot. With `prefers-reduced-motion: reduce` animations stop: both working and needs-input show a static hollow ring, in blue and yellow respectively.
 - The plugin is read-only until its state has loaded successfully. While it is loading or after a load error, the sidebar shows an error with Retry instead of a workspace list and the Settings page shows the same error; it does not silently treat the board as empty.
 - The write-stamp rule only orders the plugin's own stamped writes. Writes without a stamp (for example a manual edit of the state file through the API) are accepted as before; do not mix unstamped writers with a running plugin.
 - Search depends on the host's `sessions.searchStream`; the fallback only filters session titles locally and has no message snippets. Like the built-in browser, it does not return blank sessions.
@@ -82,8 +82,8 @@ The package directory is `dsh-plugin-workspace-organizer`.
 ## Verification
 
 - Host state module: 28 automated cases pass (state validation including deduplication and rejection of malformed `collapsedSections`, atomic writes, concurrent writes, corrupt-file recovery, route auth and error codes, and the write-order stamp protocol: newer stamp applied and persisted, stale/equal stamps rejected without touching the file, late older stamp unable to win, invalid stamps refused, legacy unstamped writes keeping the stored stamp, large safe-integer stamps).
-- Client and host scripts pass `node --check`; the Chinese and English dictionaries are aligned at 103 keys each.
-- Live slot inspection on DSH `0.4.0-rc.1`: the `sidebar.workspaces` occupant at priority `-1`, the `settings.section` entry `workspace-organizer` (order 30) and the matching `settings.section.icon` entry are all active.
+- Client and host scripts pass `node --check`; the Chinese and English dictionaries are aligned at 117 keys each.
+- Live slot inspection on DSH `0.4.0-rc.1` / `0.4.0-rc.2`: the `sidebar.workspaces` occupant at priority `-1`, the `settings.section` entry `workspace-organizer` (order 30) and the matching `settings.section.icon` entry are all active.
 - Visual appearance, animation timing, pointer/keyboard interaction and the glass overlay under Wallpaper Engine were **not** exercised in a real desktop session in this environment; they need to be confirmed in the running DSH window.
 
 ## License
